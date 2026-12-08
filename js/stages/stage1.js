@@ -68,10 +68,6 @@ let pollTimer = null;
 // 新一輪已經正確的畫面蓋掉。
 let pollGeneration = 0;
 
-export function getResultJobId() {
-  return resultJobId;
-}
-
 export function getSelectedModel() {
   return modelSelect.value;
 }
