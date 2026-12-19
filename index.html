@@ -16,13 +16,11 @@
 
     <section>
       <h2>更新說明</h2>
-      <p class="notice-text">2.4：
-優化安全性機制。
-Word 檔含有隱藏文字時會提示。
-Stage 1 移除潤飾開關。
-Windows 解除安裝時可選擇是否一併刪除登入狀態與設定。
-Mac OS 11～13 修正本機 OCR 無法執行的問題。
-第一次使用本機 OCR 需要較長的啟動時間，不再顯示啟動逾時。</p>
+      <p class="notice-text">3.0：
+Stage 1 改用程式依版面刪除頁首、頁碼並接行分段，不再使用 LLM，避免漏行或段落順序錯亂。
+新增「下載分段紀錄」，可以查每一處刪除、接行與分段的依據。
+自動接續 Stage 2、Stage 3 時，各 Stage 使用自己畫面上的設定，並先列出後續各 Stage 會用的 Model 與輸出格式。
+輸出的 Word 檔保留空白段落。</p>
     </section>
 
     <section>
@@ -55,10 +53,10 @@ Mac OS 11～13 修正本機 OCR 無法執行的問題。
            .version-block。只有某個舊版本已經不該再被使用時才移除它
            （例如被強制更新淘汰、min_version 已經超過它）。 -->
       <div class="version-block">
-        <p class="version-label">2.4</p>
+        <p class="version-label">3.0</p>
         <div class="tier">
           <span>Windows 10（1607 以上）／ Windows 11，64 位元</span>
-          <a href="https://github.com/beethoreven/zh-cn-to-tw-windows/releases/download/v2.4/ZhCnToTw-Setup-2.4.exe">下載</a>
+          <a href="https://github.com/beethoreven/zh-cn-to-tw-windows/releases/download/v3.0/ZhCnToTw-Setup-3.0.exe">下載</a>
         </div>
       </div>
     </section>
