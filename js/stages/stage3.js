@@ -17,14 +17,12 @@ import { refreshUsageAfterStage } from "../app/usage.js";
 import {
   advanceRun,
   finishStage,
-  getCurrentRun,
   getRunEpoch,
   getRunningStage,
   isRunActive,
   registerLock,
   setBusy,
   startRun,
-  usesStage1Model,
 } from "../app/workflow.js";
 
 const uploadField = byId("direct-upload-field");
@@ -34,7 +32,6 @@ const sourceLine = byId("stage3-source-line");
 const formGroup = byId("stage3-form-group");
 const preprocessToggle = byId("review-preprocess-toggle");
 const modelSelect = byId("review-model-select");
-const modelFollowNote = byId("review-model-follow");
 const batchSelect = byId("review-batch-select");
 const batchHelp = byId("review-batch-help");
 const retryInput = byId("review-retry-input");
@@ -77,6 +74,17 @@ export async function loadStage3Options() {
   retryInput.max = opts.max_retry.max;
   retryInput.value = opts.max_retry.default;
   retryHelp.textContent = opts.max_retry.description;
+  emit("stage:settings-changed");
+}
+
+// 給 Stage 1／Stage 2 的接續提示用（js/app/chain.js）：自動接到這裡時會用的設定
+export function describeForChain() {
+  const option = modelSelect.options[modelSelect.selectedIndex];
+  return {
+    model: option ? option.textContent : "（Model 還沒載入）",
+    preprocess: preprocessToggle.checked,
+    docx: docxToggle.checked,
+  };
 }
 
 function setSource(jobId, label, from) {
@@ -307,12 +315,6 @@ function applyLock(s) {
   const settingsLocked = !s.projectConfirmed || (s.busy && running !== 1 && running !== 2);
   formGroup.classList.toggle("locked", settingsLocked);
   setDisabled([preprocessToggle, modelSelect, batchSelect, retryInput, docxToggle], settingsLocked);
-  // 這次流程從 Stage 1 一路接過來：校對沿用 Stage 1 的 model（1.x「直接進行
-  // 校對」的既有規則），選單直接顯示那個 model 並鎖住，跟 Stage 2 一致
-  const followsStage1 = usesStage1Model(3);
-  if (followsStage1) modelPicker.trySelect(getCurrentRun().stage1Model);
-  modelSelect.disabled = settingsLocked || followsStage1;
-  modelFollowNote.hidden = !followsStage1;
 
   // 用 isRunActive 不只看 busy：Stage 之間交接的空檔也要鎖（見 workflow.js）
   const actionLocked = isRunActive() || !s.projectConfirmed;
@@ -366,17 +368,20 @@ export function acceptSource(jobId, label, from) {
   setSource(jobId, label, from);
 }
 
-// 前一個 Stage 完成後自動串接：沿用指定的 model 與輸出格式，直接開始
-export function startFromUpstream(jobId, label, from, options) {
+// 前一個 Stage 完成後自動串接：直接開始。model、輸出格式都用這裡畫面上的設定，
+// 不沿用前一個 Stage 的（見 js/app/chain.js）
+export function startFromUpstream(jobId, label, from) {
   clearAll();
   setSource(jobId, label, from);
-  if (options.model) modelPicker.trySelect(options.model);
-  docxToggle.checked = !!options.docx;
   runReview("chain");
 }
 
 export function initStage3() {
   registerLock(applyLock);
+  // Stage 1／Stage 2 的接續提示會列出這些設定（見 js/app/chain.js）
+  [modelSelect, preprocessToggle, docxToggle].forEach((el) =>
+    el.addEventListener("change", () => emit("stage:settings-changed"))
+  );
 
   uploadBtn.addEventListener("click", directUpload);
   runBtn.addEventListener("click", () => runReview("start"));
@@ -428,7 +433,10 @@ export function initStage3() {
     }
   });
 
-  on("project:changed", (s) => modelPicker.rerender(s.isPersonalProject));
+  on("project:changed", (s) => {
+    modelPicker.rerender(s.isPersonalProject);
+    emit("stage:settings-changed");
+  });
   on("pipeline:clear", (payload) => {
     if (payload.stages.indexOf(3) >= 0) clearAll();
   });

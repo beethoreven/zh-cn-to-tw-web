@@ -195,45 +195,6 @@
               </div>
 
               <div class="field">
-                <label class="switch-row" for="preprocess-toggle">
-                  <span>進行前置處理</span>
-                  <span class="switch-with-label">
-                    <span class="switch-label-text">off</span>
-                    <span class="switch">
-                      <input type="checkbox" id="preprocess-toggle" checked />
-                      <span class="switch-track"></span>
-                    </span>
-                    <span class="switch-label-text">on</span>
-                  </span>
-                </label>
-                <p class="field-help">移除頁碼與標頭，接合斷句，全形標點符號，整理上下引號。</p>
-              </div>
-
-              <div class="field" id="model-field">
-                <label for="model-select">Model</label>
-                <select id="model-select"></select>
-                <p class="field-help" id="model-help"></p>
-              </div>
-
-              <div class="field" id="batch-field">
-                <label for="batch-select">批次頁數</label>
-                <select id="batch-select">
-                  <option value="5">5 頁</option>
-                  <option value="10">10 頁</option>
-                  <option value="20">20 頁</option>
-                  <option value="30">30 頁</option>
-                  <option value="whole">整本丟（不分批）</option>
-                </select>
-                <p class="field-help" id="batch-help"></p>
-              </div>
-
-              <div class="field" id="retry-field">
-                <label for="retry-input">API 失敗重試次數</label>
-                <input type="number" id="retry-input" />
-                <p class="field-help" id="retry-help"></p>
-              </div>
-
-              <div class="field">
                 <label for="stage1-chain-select">完成後自動接續執行</label>
                 <select id="stage1-chain-select">
                   <option value="none">不接續（手動決定下一步）</option>
@@ -242,8 +203,9 @@
                   <option value="all">一路執行完所有 Stage</option>
                 </select>
                 <p class="field-help">
-                  接下去的 Stage 2 分析報告、Stage 3 校對都沿用這裡選的 Model，輸出格式也沿用這裡的設定。「一路執行完所有 Stage」會依序跑完 Stage 2、Stage 3，不看 Stage 2 的「接續 Stage 3 校對」開關。「進行前置處理」關閉時，只能接 Stage 2，而且不做分析報告。
+                  接下去的 Stage 用各自畫面上的設定（Model、輸出格式、分析報告），可以先到後面的 Stage 選好再開始。「一路執行完所有 Stage」會依序跑完 Stage 2、Stage 3，不看 Stage 2 的「接續 Stage 3 校對」開關。
                 </p>
+                <p class="field-help field-help--note" id="stage1-chain-hint" hidden></p>
               </div>
 
               <div class="field">
@@ -276,6 +238,7 @@
               </div>
               <div class="download-row">
                 <button id="download-btn" disabled>下載繁化結果</button>
+                <button id="layout-record-btn" class="button-secondary" hidden>下載分段紀錄</button>
                 <button id="to-stage2-btn" class="button-secondary" disabled>下一步：Stage 2 通用修改</button>
                 <button id="to-stage3-btn" class="button-secondary" disabled>直接 Stage 3 校對</button>
               </div>
@@ -325,13 +288,11 @@
                 <p class="field-help">
                   請 AI 看過每一筆字詞修改，挑出可能改錯或需要人看的地方。只是提醒，不會改動文字；只送修改的那幾段，不送全文。
                 </p>
-                <p class="field-help field-help--note" id="pattern-analysis-skip" hidden>這次從 Stage 1 接過來，Stage 1 沒有使用 LLM，不做分析報告。</p>
               </div>
 
               <div class="field" id="pattern-model-field">
                 <label for="pattern-model-select">分析報告 Model</label>
                 <select id="pattern-model-select"></select>
-                <p class="field-help field-help--note" id="pattern-model-follow" hidden>這次從 Stage 1 接過來，沿用 Stage 1 選的 Model。</p>
                 <p class="field-help" id="pattern-model-help"></p>
               </div>
 
@@ -376,6 +337,7 @@
                   </span>
                 </label>
                 <p class="field-help">套用完直接帶著結果開始 Stage 3 校對，不用等分析報告。</p>
+                <p class="field-help field-help--note" id="pattern-chain-hint" hidden></p>
               </div>
 
               <div class="field">
@@ -459,7 +421,6 @@
               <div class="field">
                 <label for="review-model-select">Model</label>
                 <select id="review-model-select"></select>
-                <p class="field-help field-help--note" id="review-model-follow" hidden>這次從 Stage 1 接過來，沿用 Stage 1 選的 Model。</p>
                 <p class="field-help" id="review-model-help"></p>
               </div>
 

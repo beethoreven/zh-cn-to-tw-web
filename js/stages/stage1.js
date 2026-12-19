@@ -1,5 +1,6 @@
-// Stage 1：簡轉繁。PDF 在本機 OCR（js/stages/ocr.js），文字送到後端做
-// OpenCC 簡轉繁與（選配的）LLM 前置處理，前端輪詢進度。
+// Stage 1：簡轉繁。PDF 在本機 OCR（js/stages/ocr.js），文字連同每一行在頁面上的
+// 位置送到後端：後端依版面用程式刪掉頁首頁尾與頁碼、接行分段、整理標點，再做
+// OpenCC 簡轉繁，不呼叫 LLM（見後端 pipeline/layout_join.py）。前端輪詢進度。
 
 import { API_BASE, DESKTOP_OS_TIER, PERSONAL_PROJECT_ERROR_MESSAGES } from "../core/config.js";
 import { authedFetch, errorFromResponse, isReauthInFlight } from "../core/api.js";
@@ -9,7 +10,7 @@ import { emit, on } from "../core/events.js";
 import { showInterruptedDialog } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import { checkVersionOrBlock } from "../core/version.js";
-import { createModelPicker, fetchStage1Opts } from "../app/options.js";
+import { fetchStage1Opts } from "../app/options.js";
 import { setStageDetail } from "../app/stage-card.js";
 import { state } from "../app/state.js";
 import { refreshUsageAfterStage } from "../app/usage.js";
@@ -34,33 +35,26 @@ const logList = byId("log-list");
 const ocrGapBox = byId("ocr-gap-box");
 const ocrGapList = byId("ocr-gap-list");
 const downloadBtn = byId("download-btn");
+const layoutRecordBtn = byId("layout-record-btn");
 const toStage2Btn = byId("to-stage2-btn");
 const toStage3Btn = byId("to-stage3-btn");
 const docxToggle = byId("docx-toggle");
 const chainSelect = byId("stage1-chain-select");
 const detectCoverToggle = byId("detect-cover-toggle");
 const splitLeftRightToggle = byId("split-left-right-toggle");
-const preprocessToggle = byId("preprocess-toggle");
-const modelSelect = byId("model-select");
-const modelField = byId("model-field");
-const batchSelect = byId("batch-select");
-const batchHelp = byId("batch-help");
-const batchField = byId("batch-field");
-const retryInput = byId("retry-input");
-const retryHelp = byId("retry-help");
-const retryField = byId("retry-field");
 const dpiInput = byId("dpi-input");
 const dpiHelp = byId("dpi-help");
 const ocrThresholdSelect = byId("ocr-threshold-select");
-
-const modelPicker = createModelPicker(modelSelect, byId("model-help"));
 
 // 這兩支 log 來源（後端 job.logs、本機 OCR 服務的 logs）各自計數：本機 OCR
 // 那邊如果摻進同一個計數，會讓後端接手後自己的 log 少畫幾筆。
 const backendLogs = createLogRenderer(logList);
 const localOcrLogs = createLogRenderer(logList);
 
+const OLD_APP_MESSAGE = "這個版本的 App 辨識完沒有附上每一行的位置，沒辦法判斷分段。請下載最新版 App 再處理這份檔案。";
+
 let resultJobId = null;
+let hasLayoutRecord = false;
 let pollTimer = null;
 // pollJob() 每次被呼叫都代表新的一輪輪詢，這個計數器就是那一輪的代號。
 // tick() 是 async，await 那段完全可能拖到「這一輪」早就被換掉之後才
@@ -68,74 +62,12 @@ let pollTimer = null;
 // 新一輪已經正確的畫面蓋掉。
 let pollGeneration = 0;
 
-export function getSelectedModel() {
-  return modelSelect.value;
-}
-
-export function wantsDocx() {
-  return docxToggle.checked;
-}
-
 export async function loadStage1Options() {
   const opts = await fetchStage1Opts();
-  modelPicker.render(opts, state.isPersonalProject);
-
-  batchSelect.value = String(opts.batch_pages.default);
-  batchHelp.textContent = opts.batch_pages.description;
-
-  retryInput.min = opts.max_retry.min;
-  retryInput.max = opts.max_retry.max;
-  retryInput.value = opts.max_retry.default;
-  retryHelp.textContent = opts.max_retry.description;
-
   dpiInput.min = opts.dpi.min;
   dpiInput.max = opts.dpi.max;
   dpiInput.value = opts.dpi.default;
   dpiHelp.textContent = opts.dpi.description;
-}
-
-// 這次 Stage 1 會不會呼叫 LLM：「進行前置處理」關掉，Stage 1 就全程只做
-// OpenCC 簡轉繁。
-function stage1UsesLlm() {
-  return preprocessToggle.checked;
-}
-
-// 會接到 Stage 3（需要 LLM）的接續選項
-const LLM_ONLY_CHAINS = ["stage3", "all"];
-
-// 依「這次會不會呼叫 LLM」調整相關欄位。
-//
-// 批次頁數 / API 失敗重試次數、Model：只有 Stage 1 真的會呼叫 LLM 才有意義。
-// Model 原本還要看「接下去的 Stage 會不會用到」，2.1 起規則改成 Stage 1 沒用
-// LLM 的流程後面一律不用 LLM（只接 Stage 2、不做分析報告、不接 Stage 3，見
-// js/app/workflow.js 的 planFrom），所以 Stage 1 不呼叫 LLM，Model 就一定沒作用。
-//
-// 「完成後自動接續執行」：Stage 1 沒用 LLM 時只能選「不接續／接 Stage 2」，
-// 原本選「接 Stage 3」或「一路執行完」的改成「接 Stage 2」（照樣自動往下接，
-// 只是接不到需要 LLM 的 Stage 3）。
-//
-// 這個鎖定跟整組的鎖定（跑中/未選案）是疊加關係，不是互斥——整組已經鎖住
-// 時，這裡不需要、也不會把它解開。
-function updateLlmDependentLock() {
-  const noLlmCall = !stage1UsesLlm();
-  const baseLocked = formGroup.classList.contains("locked");
-
-  modelField.classList.toggle("locked", noLlmCall);
-  modelSelect.disabled = baseLocked || noLlmCall;
-
-  [batchField, retryField].forEach((el) => el.classList.toggle("locked", noLlmCall));
-  [batchSelect, retryInput].forEach((el) => {
-    el.disabled = baseLocked || noLlmCall;
-  });
-
-  Array.prototype.forEach.call(chainSelect.options, (option) => {
-    if (LLM_ONLY_CHAINS.indexOf(option.value) >= 0) option.disabled = noLlmCall;
-  });
-  if (noLlmCall && LLM_ONLY_CHAINS.indexOf(chainSelect.value) >= 0) {
-    chainSelect.value = "stage2";
-    // 讓流程進度條等依賴這個選單的地方一起更新（見 workflow.js 的 refreshPlan）
-    chainSelect.dispatchEvent(new Event("change"));
-  }
 }
 
 // 「一次只做一件事」：有任何 Stage 在跑時整組鎖住。唯一的例外是「完成後
@@ -152,15 +84,14 @@ function applyLock(s) {
       ocrThresholdSelect,
       detectCoverToggle,
       splitLeftRightToggle,
-      preprocessToggle,
       docxToggle,
       submitBtn,
     ],
     locked
   );
   chainSelect.disabled = !s.projectConfirmed || (s.busy && getRunningStage() !== 1);
-  updateLlmDependentLock();
   const hasResult = !!resultJobId;
+  layoutRecordBtn.hidden = !hasLayoutRecord;
   toStage2Btn.disabled = locked || !hasResult;
   toStage3Btn.disabled = locked || !hasResult;
 }
@@ -197,6 +128,8 @@ function clearResult() {
   clearInterval(pollTimer);
   pollGeneration++;
   resultJobId = null;
+  hasLayoutRecord = false;
+  layoutRecordBtn.hidden = true;
   statusBox.hidden = true;
   backendLogs.reset();
   localOcrLogs.reset();
@@ -234,6 +167,10 @@ function pollJob(jobId) {
 
     statusText.textContent = job.status_label || job.status;
     backendLogs.render(job.logs);
+    if (job.has_layout_record && !hasLayoutRecord) {
+      hasLayoutRecord = true;
+      layoutRecordBtn.hidden = false;
+    }
 
     if (job.status === "done") {
       clearInterval(pollTimer);
@@ -282,6 +219,13 @@ function pollJob(jobId) {
   tick();
 }
 
+// 分段紀錄：後端依版面刪掉的每一行、每一處換行接起來還是換段的判斷與理由。
+// 結果哪裡接錯、斷錯、少了一行，從這裡查得到原因
+async function downloadLayoutRecord() {
+  if (!resultJobId) return;
+  await downloadViaAuthedFetch(`${API_BASE}/api/jobs/${resultJobId}/layout-record`, "分段紀錄.txt");
+}
+
 async function downloadResult() {
   if (!resultJobId) return;
   const format = docxToggle.checked ? "docx" : "txt";
@@ -300,11 +244,6 @@ async function submit() {
     alert("請先選擇 PDF 檔案");
     return;
   }
-  const retryError = validateBoundedInput(retryInput, "API 失敗重試次數");
-  if (retryError) {
-    alert(retryError);
-    return;
-  }
   const dpiError = validateBoundedInput(dpiInput, "PDF 轉圖片解析度（DPI）");
   if (dpiError) {
     alert(dpiError);
@@ -316,12 +255,12 @@ async function submit() {
   clearResult();
   state.hasDownloaded = false;
   setBusy(true);
-  startRun(1, { stage1Model: modelSelect.value, stage1UsesLlm: stage1UsesLlm() }, false);
+  startRun(1, null, false);
   statusBox.hidden = false;
   statusText.textContent = "上傳中";
 
   try {
-    const { pages, possibleMissing } = await runLocalOcr(
+    const { pages, layout, possibleMissing } = await runLocalOcr(
       file,
       {
         dpi: Number(dpiInput.value),
@@ -344,16 +283,16 @@ async function submit() {
     if (stale()) return;
 
     renderPossibleMissing(possibleMissing);
+    // 後端要靠每一行的位置判斷頁首頁碼與分段；舊版 App 內嵌的 OCR 不會給，
+    // 這時只能請使用者更新（沒有位置就只剩一行一段，不能當結果交出去）
+    if (!layout) throw new Error(OLD_APP_MESSAGE);
     statusText.textContent = "上傳中";
     const res = await authedFetch(`${API_BASE}/api/jobs/from-ocr-text`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         pages,
-        model: modelSelect.value,
-        batch_pages: batchSelect.value,
-        max_retry: retryInput.value,
-        enable_preprocess: preprocessToggle.checked,
+        layout,
         file_name: file.name,
         project: state.currentProjectId,
       }),
@@ -377,12 +316,18 @@ async function submit() {
 
 export function initStage1() {
   registerLock(applyLock);
-  preprocessToggle.addEventListener("change", updateLlmDependentLock);
 
   submitBtn.addEventListener("click", submit);
   downloadBtn.addEventListener("click", async () => {
     try {
       await downloadResult();
+    } catch (e) {
+      showToast(e.message, "error");
+    }
+  });
+  layoutRecordBtn.addEventListener("click", async () => {
+    try {
+      await downloadLayoutRecord();
     } catch (e) {
       showToast(e.message, "error");
     }
@@ -394,7 +339,6 @@ export function initStage1() {
     if (resultJobId) emit("stage1:next", { stage: 3, jobId: resultJobId });
   });
 
-  on("project:changed", (s) => modelPicker.rerender(s.isPersonalProject));
   on("pipeline:clear", (payload) => {
     if (payload.stages.indexOf(1) >= 0) clearResult();
   });

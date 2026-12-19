@@ -87,7 +87,7 @@ export function isRunActive() {
 // failed（失敗或中斷）。
 
 const stageStatus = { 1: "idle", 2: "idle", 3: "idle" };
-let currentRun = null; // { origin, stage1Model, stage1UsesLlm }
+let currentRun = null; // { origin }
 
 export function getStageStatus(stage) {
   return stageStatus[stage];
@@ -101,26 +101,6 @@ export function getRunningStage() {
     if (stageStatus[stage] === "running") return stage;
   }
   return 0;
-}
-
-export function getCurrentRun() {
-  return currentRun;
-}
-
-// 這次流程是從 Stage 1 開始、而且會跑到（或正在跑）這個 Stage：它的 LLM
-// 一律沿用 Stage 1 選的 model（Stage 2 的分析報告、Stage 3 校對都是），
-// 自己的 model 選單這次用不到。
-export function usesStage1Model(stage) {
-  const status = stageStatus[stage];
-  return !!currentRun && currentRun.origin === 1 && (status === "planned" || status === "running");
-}
-
-// 這次流程從 Stage 1 開始，而且 Stage 1 完全沒有用到 LLM（「進行前置處理」
-// 關閉）。這種流程後面一律不用 LLM：只會接 Stage 2，而且
-// Stage 2 不做分析報告、不接 Stage 3（見 planFrom）。在 Stage 1 開始時就記下
-// 來，不看事後畫面上的開關。
-export function runSkipsLlm() {
-  return !!currentRun && currentRun.origin === 1 && currentRun.stage1UsesLlm === false;
 }
 
 function setStatus(stage, status) {
@@ -139,17 +119,18 @@ function setStatus(stage, status) {
 // - stage2：接 Stage 2；Stage 2 的「接續 Stage 3 校對」開著就再接 Stage 3
 // - stage3：跳過 Stage 2，直接接 Stage 3
 // - all：一路執行完所有 Stage（1 → 2 → 3），不看 Stage 2 自己的接續開關
-// Stage 1 沒有用到 LLM 的流程後面一律不用 LLM：只接 Stage 2、不接 Stage 3
-// （畫面上的選單此時也只能選「不接續／接 Stage 2」，見 stage1.js）。
-function planFrom(origin) {
+//
+// 接下去的每個 Stage 一律用自己畫面上的設定（model、輸出格式、分析報告…），
+// 不沿用前一個 Stage 的；Stage 1 選接續時，畫面上會列出後面各 Stage 會用的
+// 設定讓使用者確認（見 js/app/chain.js 的 renderChainHints）。
+export function planFrom(origin) {
   const chain1 = byId("stage1-chain-select").value;
   const chain2 = byId("pattern-chain-toggle").checked;
   const plan = [origin];
   if (origin === 1) {
-    const noLlm = runSkipsLlm();
-    if (chain1 === "stage2" || chain1 === "all" || (noLlm && chain1 === "stage3")) {
+    if (chain1 === "stage2" || chain1 === "all") {
       plan.push(2);
-      if (!noLlm && (chain1 === "all" || chain2)) plan.push(3);
+      if (chain1 === "all" || chain2) plan.push(3);
     } else if (chain1 === "stage3") {
       plan.push(3);
     }

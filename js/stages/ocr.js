@@ -141,7 +141,7 @@ function pollLocalOcrJob(jobId, hooks) {
 // （2.0（含）以前用 Apple Vision framework，10.15 的 Vision 只認得英文，所以換掉；
 // 通道名稱沿用舊名），
 // 再呼叫 window.__visionOcrProgress(payload) 把進度/結果推回來。resolve 的
-// 形狀（{ pages }）刻意跟 pollLocalOcrJob 一致。
+// 形狀（{ pages, layout }）刻意跟 pollLocalOcrJob 一致。
 function runVisionOcrJob(file, options, hooks) {
   return new Promise((resolve, reject) => {
     const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -159,7 +159,7 @@ function runVisionOcrJob(file, options, hooks) {
       }
       if (payload.status === "done") {
         delete window.__visionOcrProgress;
-        resolve({ pages: payload.pages });
+        resolve({ pages: payload.pages, layout: payload.layout });
         return;
       }
       hooks.onStatus(
@@ -188,8 +188,10 @@ function runVisionOcrJob(file, options, hooks) {
   });
 }
 
-// 對外的單一入口：依平台選擇 OCR 方式，回傳 { pages, possibleMissing }。
-// pages 是每一頁的文字；possibleMissing 是要對照原檔確認的位置
+// 對外的單一入口：依平台選擇 OCR 方式，回傳 { pages, layout, possibleMissing }。
+// pages 是每一頁的文字；layout 是每一頁的版面（每一行在頁面上的位置，後端靠它
+// 判斷頁首頁碼與分段，格式見後端 pipeline/layout_join.py），舊版 App 內嵌的 OCR
+// 不會給，是 null；possibleMissing 是要對照原檔確認的位置
 // （[{kind, page, pdf_page, half, line, before, after, text}]，kind 是
 // "gap"＝可能漏了一行、"unclear"＝這一行認不清楚），只有本機 OCR 服務會
 // 回報，Tesseract 那條路一律是空陣列。
@@ -199,7 +201,8 @@ export async function runLocalOcr(file, options, hooks) {
   if (options.useVision) {
     // 殼每頁跑一次 Tesseract 就結束，沒有常駐的 subprocess 要啟動/關閉
     hooks.onStatus("本機 OCR 準備中（讀取 PDF）");
-    return { pages: (await runVisionOcrJob(file, options, hooks)).pages, possibleMissing: [] };
+    const result = await runVisionOcrJob(file, options, hooks);
+    return { pages: result.pages, layout: result.layout || null, possibleMissing: [] };
   }
 
   hooks.onStatus("啟動本機 OCR 服務");
@@ -228,7 +231,7 @@ export async function runLocalOcr(file, options, hooks) {
     }
     const started = await startRes.json();
     const job = await pollLocalOcrJob(started.job_id, hooks);
-    return { pages: job.pages, possibleMissing: job.possible_missing || [] };
+    return { pages: job.pages, layout: job.layout || null, possibleMissing: job.possible_missing || [] };
   } finally {
     // OCR 這一步已經結束，結果也已經在手上了，服務沒有存在的必要。後面
     // 把文字送去 Render 處理那段完全不需要它。

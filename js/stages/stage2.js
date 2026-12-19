@@ -22,17 +22,13 @@ import { refreshUsageAfterStage } from "../app/usage.js";
 import {
   advanceRun,
   finishStage,
-  getCurrentRun,
   getRunEpoch,
   getRunningStage,
-  getStageStatus,
   isRunActive,
   registerLock,
-  runSkipsLlm,
   setBackgroundTask,
   setBusy,
   startRun,
-  usesStage1Model,
 } from "../app/workflow.js";
 import { formatIssue, parseTemplate } from "./pattern-template.js";
 
@@ -44,8 +40,6 @@ const formGroup = byId("stage2-form-group");
 const analysisToggle = byId("pattern-analysis-toggle");
 const modelField = byId("pattern-model-field");
 const modelSelect = byId("pattern-model-select");
-const modelFollowNote = byId("pattern-model-follow");
-const analysisSkipNote = byId("pattern-analysis-skip");
 const customToggle = byId("pattern-custom-toggle");
 const templateDownloadBtn = byId("pattern-template-download-btn");
 const templateInput = byId("pattern-template-input");
@@ -81,13 +75,20 @@ let customTemplate = null; // { name, text, ruleCount }
 let analysisTimer = null;
 let analysisGeneration = 0;
 
-export function wantsDocx() {
-  return docxToggle.checked;
-}
-
 export async function loadStage2Options() {
   const opts = await fetchReviewOpts();
   modelPicker.render(opts, state.isPersonalProject);
+  emit("stage:settings-changed");
+}
+
+// 給 Stage 1／Stage 2 的接續提示用（js/app/chain.js）：自動接到這裡時會用的設定
+export function describeForChain() {
+  const option = modelSelect.options[modelSelect.selectedIndex];
+  return {
+    analysis: analysisToggle.checked,
+    model: option ? option.textContent : "（Model 還沒載入）",
+    docx: docxToggle.checked,
+  };
 }
 
 function fetchDefaultTemplate() {
@@ -238,11 +239,7 @@ function renderSummary(summary) {
 }
 
 // fromChain：由 Stage 1 完成後自動串接過來（流程已經排好，不用重新開始一次）
-// skipAnalysis：這次從 Stage 1 接過來、而 Stage 1 完全沒用到 LLM，就算「分析
-// 報告」開著也不做（這種流程後面一律不用 LLM，見 workflow.js 的 planFrom）。
-// 由呼叫端帶進來、不在跑完時才去查 workflow：套用完 finishStage 可能已經把
-// 這次的流程清掉了。
-async function runPattern(fromChain, skipAnalysis) {
+async function runPattern(fromChain) {
   if (!source) return;
   // 半路上登出的話，這次的流程整個作廢（見 workflow.js 的 getRunEpoch）
   const epoch = getRunEpoch();
@@ -307,7 +304,7 @@ async function runPattern(fromChain, skipAnalysis) {
     setStageDetail(2, `規則修改 ${data.summary.rule_hits} 處`);
     setBusy(false);
     finishStage(2, true);
-    if (analysisToggle.checked && !skipAnalysis) startAnalysis();
+    if (analysisToggle.checked) startAnalysis();
     emit("stage2:done", { jobId: resultJobId });
   } catch (e) {
     if (stale()) return;
@@ -431,18 +428,8 @@ function applyLock(s) {
   const customLocked = settingsLocked || !customToggle.checked;
   setDisabled([templateDownloadBtn, templateInput, templateResetBtn], customLocked);
   templateInputLabel.classList.toggle("is-disabled", customLocked);
-  // 這次從 Stage 1 接過來、Stage 1 沒用到 LLM：分析報告這次不做，model 也
-  // 用不到，欄位收起來並標示原因
-  const skipsLlm = runSkipsLlm() && (getStageStatus(2) === "planned" || getStageStatus(2) === "running");
-  analysisSkipNote.hidden = !skipsLlm;
   // 分析報告關掉時不需要選 model，整個欄位收起來
-  modelField.hidden = !analysisToggle.checked || skipsLlm;
-  // 這次流程從 Stage 1 一路接過來：分析報告沿用 Stage 1 的 model，選單直接
-  // 顯示那個 model 並鎖住，不讓人以為改這裡有用
-  const followsStage1 = usesStage1Model(2);
-  if (followsStage1) modelPicker.trySelect(getCurrentRun().stage1Model);
-  modelSelect.disabled = settingsLocked || followsStage1;
-  modelFollowNote.hidden = !followsStage1;
+  modelField.hidden = !analysisToggle.checked;
 
   // 用 isRunActive 不只看 busy：Stage 之間交接的空檔也要鎖（見 workflow.js）
   const actionLocked = isRunActive() || !s.projectConfirmed;
@@ -498,21 +485,24 @@ export function acceptSource(jobId, label) {
   setSource(jobId, label, "stage1");
 }
 
-// Stage 1 完成後自動串接：設定來源並直接開始套用。分析報告的 model 與
-// 輸出格式都沿用 Stage 1 的（鎖定規則平常就會同步 model，這裡再明確設一次）
-export function startFromUpstream(jobId, label, options) {
+// Stage 1 完成後自動串接：設定來源並直接開始套用。分析報告、model、輸出格式
+// 都用這裡畫面上的設定，不沿用 Stage 1 的（見 js/app/chain.js）
+export function startFromUpstream(jobId, label) {
   clearAll();
   setSource(jobId, label, "stage1");
-  if (options.model) modelPicker.trySelect(options.model);
-  docxToggle.checked = !!options.docx;
-  runPattern(true, !!options.skipAnalysis);
+  runPattern(true);
 }
 
 export function initStage2() {
   registerLock(applyLock);
   renderTemplateStatus();
 
-  analysisToggle.addEventListener("change", () => applyLock(state));
+  analysisToggle.addEventListener("change", () => {
+    applyLock(state);
+    emit("stage:settings-changed");
+  });
+  // Stage 1／Stage 2 的接續提示會列出這些設定（見 js/app/chain.js）
+  [modelSelect, docxToggle].forEach((el) => el.addEventListener("change", () => emit("stage:settings-changed")));
   customToggle.addEventListener("change", () => {
     applyLock(state);
     if (customToggle.checked && !defaultTemplate) {
@@ -529,7 +519,7 @@ export function initStage2() {
   });
 
   uploadBtn.addEventListener("click", directUpload);
-  runBtn.addEventListener("click", () => runPattern(false, false));
+  runBtn.addEventListener("click", () => runPattern(false));
   downloadBtn.addEventListener("click", async () => {
     if (!resultJobId) return;
     const format = docxToggle.checked ? "docx" : "txt";
@@ -553,7 +543,10 @@ export function initStage2() {
   });
   analysisRerunBtn.addEventListener("click", startAnalysis);
 
-  on("project:changed", (s) => modelPicker.rerender(s.isPersonalProject));
+  on("project:changed", (s) => {
+    modelPicker.rerender(s.isPersonalProject);
+    emit("stage:settings-changed");
+  });
   on("auth:authorized", () => {
     fetchDefaultTemplate().catch((e) => console.warn("[stage2] 預設範本載入失敗：", e.message));
   });

@@ -99,13 +99,5 @@ export function createModelPicker(selectEl, helpEl) {
     rerender(excludeClaude) {
       if (lastOpts) this.render(lastOpts, excludeClaude);
     },
-    // 把選單切到指定的 model（自動串接時沿用上一個 Stage 的 model）；選單
-    // 裡沒有這個值就維持原樣
-    trySelect(value) {
-      if (value && Array.prototype.some.call(selectEl.options, (o) => o.value === value)) {
-        selectEl.value = value;
-        helpEl.textContent = descriptions[value] || "";
-      }
-    },
   };
 }
