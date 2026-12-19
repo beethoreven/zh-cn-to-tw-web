@@ -45,16 +45,20 @@ export async function loadUsage() {
 }
 
 // Claude 用量統計共用的算繪邏輯（本案使用狀況／管理員總使用量）：
-// 資料形狀都是 {models: {model: {input_tokens, output_tokens, twd_cost}}}
+// 資料形狀都是 {models: {model: {label, input_tokens, output_tokens, usd_cost, twd_cost}}}
+// 美金照後端算到小數四位顯示：Anthropic 帳單是美金，金額又常常不到一塊錢，
+// 四捨五入到兩位會看不出差別，也比較難跟帳單對照。台幣是用即時匯率換算的參考值。
 export function renderClaudeUsageRows(listEl, data, modelInfoMap) {
   listEl.innerHTML = "";
   Object.keys(data.models).forEach((model) => {
     const info = data.models[model];
-    const label = (modelInfoMap[model] || {}).label || model;
+    // 後端會帶名稱（包含已不再提供選用的 model）；舊版後端沒帶時才從選單清單找
+    const label = info.label || (modelInfoMap[model] || {}).label || model;
     const totalTokens = info.input_tokens + info.output_tokens;
     const row = document.createElement("div");
     row.className = "usage-row";
-    row.textContent = `${label}：${totalTokens.toLocaleString()} tokens / 約 NT$${info.twd_cost.toFixed(2)}`;
+    row.textContent =
+      `${label}：${totalTokens.toLocaleString()} tokens / 約 US$${info.usd_cost.toFixed(4)}（NT$${info.twd_cost.toFixed(2)}）`;
     listEl.appendChild(row);
   });
 }
