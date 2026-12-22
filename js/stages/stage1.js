@@ -9,7 +9,6 @@ import { downloadViaAuthedFetch } from "../core/download.js";
 import { emit, on } from "../core/events.js";
 import { showInterruptedDialog } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
-import { checkVersionOrBlock } from "../core/version.js";
 import { fetchStage1Opts } from "../app/options.js";
 import { setStageDetail } from "../app/stage-card.js";
 import { state } from "../app/state.js";
@@ -237,7 +236,6 @@ async function submit() {
   // 半路上登出的話，這次的流程整個作廢（見 workflow.js 的 getRunEpoch）
   const epoch = getRunEpoch();
   const stale = () => epoch !== getRunEpoch();
-  if (!(await checkVersionOrBlock()) || stale()) return;
 
   const file = fileInput.files[0];
   if (!file) {

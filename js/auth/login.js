@@ -23,6 +23,7 @@ import { exposeToShell, postToShell } from "../core/bridge.js";
 import { byId } from "../core/dom.js";
 import { emit } from "../core/events.js";
 import { showConfirmDialog } from "../core/modal.js";
+import { fetchUpdateMessage } from "../core/version.js";
 import { hideConnectionNotice, showConnectionNotice, showToast } from "../core/toast.js";
 import { state } from "../app/state.js";
 import { refreshLockStates } from "../app/workflow.js";
@@ -42,6 +43,25 @@ const btnSignOutAll = byId("btn-sign-out-all");
 
 export function setPageLocked(locked) {
   mainColumnEl.classList.toggle("page-locked", locked);
+}
+
+// 被要求強制更新時的說明。查到一次就一直擋到重開 App（空字串代表沒有）
+let updateMessage = "";
+
+function showUpdateRequiredUI() {
+  googleSigninBtnEl.hidden = true;
+  accountSlotEl.hidden = true;
+  setPageLocked(true);
+  showConnectionNotice(updateMessage, true);
+}
+
+// 版本太舊就鎖住整個畫面並回傳 true。不發出 auth:authorized，所以劇本案
+// 選不了，各 Stage 的開始按鈕也都維持鎖住。
+async function blockIfOutdated() {
+  if (!updateMessage) updateMessage = await fetchUpdateMessage();
+  if (!updateMessage) return false;
+  showUpdateRequiredUI();
+  return true;
 }
 
 function showSignedOutUI() {
@@ -64,6 +84,8 @@ function showSignedOutUI() {
   // 沒有完成」的對話窗也一併關掉，不然會蓋在未登入的畫面上
   settleReauthWaiters();
   refreshLockStates();
+  // 登入到一半才查到要更新時，不能又把登入按鈕放出來
+  if (updateMessage) showUpdateRequiredUI();
 }
 
 function showSignedInUI(email) {
@@ -77,6 +99,9 @@ async function checkAuthStatus() {
     setPageLocked(true);
     return;
   }
+  // 啟動（有存著的 token）與登入都會走到這裡。已經授權過代表這是工作中途
+  // 憑證失效的重新登入，不檢查版本，不能打斷正在跑的工作
+  if (!state.authorized && (await blockIfOutdated())) return;
   try {
     const res = await fetch(`${API_BASE}/auth/status`, { headers: authHeaders() });
     const data = await res.json().catch(() => ({}));
@@ -183,6 +208,9 @@ function initGoogleSignIn() {
     // 是空的表單。checkAuthStatus 三條路徑都會正確設定最終狀態。
     showConnectionNotice("正在連線到伺服器…\n如果久未使用，可能需要約 1 分鐘的冷啟動，請稍候。");
     checkAuthStatus();
+  } else {
+    // 還沒登入也先查，不用等登入完才知道要更新
+    blockIfOutdated();
   }
 }
 

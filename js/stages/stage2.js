@@ -14,7 +14,6 @@ import { downloadViaAuthedFetch, saveText } from "../core/download.js";
 import { emit, on } from "../core/events.js";
 import { showToast } from "../core/toast.js";
 import { warnHiddenTextSkipped } from "../core/upload-notice.js";
-import { checkVersionOrBlock } from "../core/version.js";
 import { createModelPicker, fetchReviewOpts } from "../app/options.js";
 import { setStageDetail } from "../app/stage-card.js";
 import { state } from "../app/state.js";
@@ -255,11 +254,6 @@ async function runPattern(fromChain) {
     }
     return;
   }
-  if (!(await checkVersionOrBlock())) {
-    if (fromChain && !stale()) finishStage(2, false);
-    return;
-  }
-  if (stale()) return;
 
   // 後面 Stage 3 的結果是舊文字的，一起清掉
   emit("pipeline:clear", { stages: [3] });

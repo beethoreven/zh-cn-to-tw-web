@@ -94,9 +94,9 @@ PaddleOCR 載入模型後常駐要約 400 MB 記憶體，卻只有 Stage 1 的 O
 
 ### 強制更新檢查
 
-每個真正會開始跑工作的動作（包含自動接續觸發的那幾次）都先呼叫 `js/core/version.js` 的 `checkVersionOrBlock()`，把 `appMajor`/`appMinor` 與分流送到後端 `GET /api/version_check`。
+App 啟動時與登入時，`js/auth/login.js` 會呼叫 `js/core/version.js` 的 `fetchUpdateMessage()`，把 `appMajor`/`appMinor` 與分流送到後端 `GET /api/version_check`。開始各 Stage 時不檢查：使用者不該選好檔案、調完設定，甚至做完前面的 Stage，才被要求更新。工作中途憑證失效的重新登入也不檢查。
 
-- `force_update` 是 `true` 就跳對話框、附上下載頁網址，並擋下這次操作。下載頁網址刻意寫死在前端、跟 App 一起打包，不用後端回傳的網址：網址由伺服器決定的話，後端被入侵時，這個使用者最容易相信的提示就能把人導去假的下載頁。
+- `force_update` 是 `true` 就鎖住整個畫面，在上方持續顯示說明與下載頁網址，也不能登入。下載頁網址刻意寫死在前端、跟 App 一起打包，不用後端回傳的網址：網址由伺服器決定的話，後端被入侵時，這個使用者最容易相信的提示就能把人導去假的下載頁。
 - 查詢本身失敗（網路問題、後端剛好在冷啟動）不擋：查不到版本狀態不該變成擋住使用者工作的理由。
 - `osTier` 決定送哪個分流：Mac 是 `11+` 或 `10.15`，送 `os=macos`；Windows 送 `os=windows&os_version=default`。
 
@@ -312,9 +312,9 @@ There is still a gap between a job finishing and the user saving it, so `hasDown
 
 ### Forced-Update Check
 
-Every action that really starts work (including those triggered by automatic continuation) first calls `checkVersionOrBlock()` in `js/core/version.js`, which sends `appMajor`/`appMinor` and the build to the backend's `GET /api/version_check`.
+When the app starts and when the user signs in, `js/auth/login.js` calls `fetchUpdateMessage()` in `js/core/version.js`, which sends `appMajor`/`appMinor` and the build to the backend's `GET /api/version_check`. Starting a stage does not check: users should not pick a file, adjust settings, or even finish earlier stages before being told to update. Signing in again after a session expires mid-work does not check either.
 
-- If `force_update` is `true`, a dialog shows the download page address and the action is blocked. The download page address is deliberately hard-coded in the frontend and packaged with the app rather than taken from the backend's response: if the server chose the address, a compromised backend could use this prompt — the one users trust most — to send people to a fake download page.
+- If `force_update` is `true`, the whole page is locked, a notice with the download page address stays at the top, and signing in is not possible. The download page address is deliberately hard-coded in the frontend and packaged with the app rather than taken from the backend's response: if the server chose the address, a compromised backend could use this prompt — the one users trust most — to send people to a fake download page.
 - If the query itself fails (network trouble, the backend cold-starting), nothing is blocked: not knowing the version status should not stop a user's work.
 - `osTier` decides which build is sent: on Mac `11+` or `10.15` with `os=macos`; Windows sends `os=windows&os_version=default`.
 

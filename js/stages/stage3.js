@@ -9,7 +9,6 @@ import { emit, on } from "../core/events.js";
 import { showInterruptedDialog } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import { warnHiddenTextSkipped } from "../core/upload-notice.js";
-import { checkVersionOrBlock } from "../core/version.js";
 import { createModelPicker, fetchReviewOpts } from "../app/options.js";
 import { setStageDetail } from "../app/stage-card.js";
 import { state } from "../app/state.js";
@@ -250,11 +249,6 @@ async function runReview(mode) {
   // 半路上登出的話，這次的流程整個作廢（見 workflow.js 的 getRunEpoch）
   const epoch = getRunEpoch();
   const stale = () => epoch !== getRunEpoch();
-  if (!(await checkVersionOrBlock())) {
-    if (mode === "chain" && !stale()) finishStage(3, false);
-    return;
-  }
-  if (stale()) return;
   const retryError = validateBoundedInput(retryInput, "API 失敗重試次數");
   if (retryError) {
     alert(retryError);
