@@ -8,12 +8,12 @@
 //   就丟，不會改到預設範本。
 
 import { API_BASE, PERSONAL_PROJECT_ERROR_MESSAGES } from "../core/config.js";
-import { authedFetch, errorFromResponse, isReauthInFlight } from "../core/api.js";
+import { authedFetch, errorFromResponse, isReauthInFlight, isTemporaryError, temporaryErrorText } from "../core/api.js";
 import { byId, createLogRenderer, escapeHtml, setDisabled } from "../core/dom.js";
 import { downloadViaAuthedFetch, saveText } from "../core/download.js";
 import { emit, on } from "../core/events.js";
 import { showToast } from "../core/toast.js";
-import { warnHiddenTextSkipped } from "../core/upload-notice.js";
+import { rejectTooLargeUpload, warnHiddenTextSkipped } from "../core/upload-notice.js";
 import { createModelPicker, fetchReviewOpts } from "../app/options.js";
 import { setStageDetail } from "../app/stage-card.js";
 import { state } from "../app/state.js";
@@ -378,6 +378,10 @@ function pollAnalysis(analysisId) {
     }
     // 同一個 generation 守門：姍姍來遲的舊回應不能蓋掉新的畫面
     if (myGeneration !== analysisGeneration) return;
+    if (isTemporaryError(res)) {
+      analysisStatus.textContent = temporaryErrorText(data);
+      return;
+    }
 
     if (!res.ok) {
       clearInterval(analysisTimer);
@@ -447,6 +451,7 @@ async function directUpload() {
     alert("只接受 .docx 或 .txt 檔案");
     return;
   }
+  if (rejectTooLargeUpload(file)) return;
   // 上傳期間當成「處理中」：其他 Stage 的「開始」都先鎖住。不然在上傳的
   // 這一兩秒內按了別的 Stage 開始，上傳完成時的 pipeline:clear 會把那個
   // 剛開始的工作清掉，畫面卡在「執行中」

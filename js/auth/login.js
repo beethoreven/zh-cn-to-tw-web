@@ -16,6 +16,7 @@ import {
   authHeaders,
   getSessionToken,
   handleDesktopSignInFailed,
+  isTemporaryError,
   setSessionToken,
   settleReauthWaiters,
 } from "../core/api.js";
@@ -64,7 +65,36 @@ async function blockIfOutdated() {
   return true;
 }
 
+// 暫時查不到登入狀態時，隔一段時間自己再查，不用請使用者重新整理。每次失敗間隔
+// 加倍，後端長時間有問題時不會一直打它。
+const AUTH_RETRY_FIRST_MS = 10 * 1000;
+const AUTH_RETRY_MAX_MS = 5 * 60 * 1000;
+let authRetryDelay = AUTH_RETRY_FIRST_MS;
+let authRetryTimer = null;
+
+function stopAuthRetry() {
+  clearTimeout(authRetryTimer);
+  authRetryTimer = null;
+  authRetryDelay = AUTH_RETRY_FIRST_MS;
+}
+
+// 連不上後端，或後端暫時回錯：先鎖住，但存著的登入一定要留著。後端恢復之後它
+// 仍然有效，清掉的話，一次短暫的故障就會讓當時打開 App 的人全部要重新登入。
+function showStatusUnavailable() {
+  state.authorized = false;
+  setPageLocked(true);
+  showConnectionNotice(
+    "暫時連不上伺服器，會自動重試，不用重新登入。\n" +
+      "如果久未使用，伺服器可能正在啟動（約需 1 分鐘）；若持續失敗請檢查網路連線。",
+    true
+  );
+  clearTimeout(authRetryTimer);
+  authRetryTimer = setTimeout(checkAuthStatus, authRetryDelay);
+  authRetryDelay = Math.min(authRetryDelay * 2, AUTH_RETRY_MAX_MS);
+}
+
 function showSignedOutUI() {
+  stopAuthRetry();
   setSessionToken(null);
   state.authorized = false;
   state.isAdmin = false;
@@ -102,16 +132,24 @@ async function checkAuthStatus() {
   // 啟動（有存著的 token）與登入都會走到這裡。已經授權過代表這是工作中途
   // 憑證失效的重新登入，不檢查版本，不能打斷正在跑的工作
   if (!state.authorized && (await blockIfOutdated())) return;
+  // 等回應的期間可能已經重新登入（或登出）了：這時候回來的結果講的是舊的憑證，
+  // 用它來判斷的話，會把剛拿到的新憑證清掉
+  const token = getSessionToken();
+  const stale = () => token !== getSessionToken();
   try {
     const res = await fetch(`${API_BASE}/auth/status`, { headers: authHeaders() });
     const data = await res.json().catch(() => ({}));
+    if (stale()) return;
     // 不印 email：10.15 那包把網頁的 console 輸出寫進使用者電腦上的 log 檔，
     // 遠端排查時會請使用者把那個檔案傳過來，診斷只需要授權結果
     console.log("[auth] /auth/status →", res.status, {
       authorized: !!data.authorized,
       is_admin: !!data.is_admin,
     });
-    if (res.status === 200) {
+    if (isTemporaryError(res)) {
+      showStatusUnavailable();
+    } else if (res.status === 200) {
+      stopAuthRetry();
       state.authorized = !!data.authorized;
       state.isAdmin = !!data.is_admin;
       showSignedInUI(data.email);
@@ -132,16 +170,9 @@ async function checkAuthStatus() {
   } catch (err) {
     // 網路層級的失敗（例如 CORS 被擋、連不上後端）：一定要讓使用者知道
     // 檢查失敗了，不能靜默鎖住、讓頁面莫名其妙變灰。
+    if (stale()) return;
     console.error("[auth] checkAuthStatus 發生例外：", err);
-    state.authorized = false;
-    setPageLocked(true);
-    showConnectionNotice(
-      "無法連線到伺服器。\n" +
-        "如果久未使用，伺服器可能正在冷啟動（約需 1 分鐘），請稍候再重新整理；" +
-        "若持續失敗請檢查網路連線。",
-      true
-    );
-    showToast("無法確認登入狀態，請檢查網路連線後重新整理", "error");
+    showStatusUnavailable();
   }
 }
 
@@ -161,6 +192,12 @@ async function handleCredentialResponse(response) {
       body: JSON.stringify({ id_token: response.credential, nonce: response.nonce }),
     });
     const data = await res.json().catch(() => ({}));
+    if (isTemporaryError(res)) {
+      // 不是帳號的問題，請使用者再試一次就好。工作途中重新登入的話，等待中的
+      // 請求與畫面上的工作都要留著
+      handleDesktopSignInFailed(data.error || "伺服器暫時沒有回應");
+      return;
+    }
     if (!res.ok) {
       showSignedOutUI();
       settleReauthWaiters();
@@ -172,8 +209,7 @@ async function handleCredentialResponse(response) {
     checkAuthStatus();
   } catch (err) {
     console.error("[auth] 登入換發 session 失敗：", err);
-    settleReauthWaiters();
-    showToast("無法完成登入，請檢查網路連線後再試一次", "error");
+    handleDesktopSignInFailed("連不上伺服器，請檢查網路連線");
   }
 }
 

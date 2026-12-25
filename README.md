@@ -34,7 +34,7 @@ zh-cn-to-tw/                     ← meta-repo，本機開發統一入口，本�
 ├── zh-cn-to-tw-backend/         ← 後端 API，部署到 Render（Flask）
 ├── zh-cn-to-tw-web/             ← 本 repo：main 分支被桌面版 App 內嵌；GitHub Pages 服務的是另一個獨立的 update-page 分支（下載頁）
 ├── zh-cn-to-tw-mac/             ← macOS 桌面殼（Swift/SwiftUI + WKWebView）
-├── zh-cn-to-tw-windows/         ← Windows 桌面殼（.NET 8 WPF + WebView2）
+├── zh-cn-to-tw-windows/         ← Windows 桌面殼（WPF + WebView2）
 └── zh-cn-to-tw-ocr-service/     ← 只在使用者本機跑的 OCR 服務，被桌面殼當子行程拉起
 ```
 
@@ -116,6 +116,8 @@ App 啟動時與登入時，`js/auth/login.js` 會呼叫 `js/core/version.js` �
 ### 登入狀態
 
 登入後拿到的 session token（後端自己發的，不是 Google 的 ID Token）存進 `localStorage`，關掉 App 再打開仍是登入狀態。`localStorage` 照來源分開存，所以桌面殼一定要用固定來源載入頁面；來源一換就讀不到舊的登入狀態。登入時網頁把 Google 的 ID Token 跟殼這次登入產生的 nonce 原值一起送到 `/auth/login`（`js/auth/login.js`）。帳號選單有「登出所有裝置」。
+
+只有後端回 401（登入真的失效）才會清掉它。連不上、或後端暫時回 429／5xx 時，登入與正在跑的工作都留著，隔一段時間自動再查（`js/core/api.js` 的 `isTemporaryError`）：後端恢復之後 token 仍然有效，當成登出處理的話，一次短暫的故障就會讓當時打開 App 的人全部要重新登入。
 
 ### 叮嚀內容由後端供應
 
@@ -252,7 +254,7 @@ zh-cn-to-tw/                     ← meta-repo, local development entry point, n
 ├── zh-cn-to-tw-backend/         ← backend API, deployed to Render (Flask)
 ├── zh-cn-to-tw-web/             ← this repo: main is embedded in the desktop apps; GitHub Pages serves a separate update-page branch (download page)
 ├── zh-cn-to-tw-mac/             ← macOS shell (Swift/SwiftUI + WKWebView)
-├── zh-cn-to-tw-windows/         ← Windows shell (.NET 8 WPF + WebView2)
+├── zh-cn-to-tw-windows/         ← Windows shell (WPF + WebView2)
 └── zh-cn-to-tw-ocr-service/     ← OCR service that runs only on the user's machine, started by the shells
 ```
 
@@ -334,6 +336,8 @@ Usage (today's Gemini calls, Claude cost) is refreshed only at sign-in and when 
 ### Sign-in State
 
 The session token received after sign-in (issued by the backend, not Google's ID Token) is stored in `localStorage`, so the user stays signed in after closing and reopening the app. `localStorage` is separated by origin, which is why the shells must load the page from a fixed origin; if the origin changes, the old sign-in cannot be read. At sign-in the page sends Google's ID Token together with the raw nonce the shell generated for this sign-in to `/auth/login` (`js/auth/login.js`). The account menu has "sign out of all devices".
+
+It is cleared only when the backend answers 401 (the sign-in really is invalid). When the backend cannot be reached or temporarily answers 429/5xx, the sign-in and any running job are kept and checked again after a while (`isTemporaryError` in `js/core/api.js`): the token is still valid once the backend recovers, and treating this as a sign-out would make everyone who opened the app during a short outage sign in again.
 
 ### The Notes Content Comes from the Backend
 

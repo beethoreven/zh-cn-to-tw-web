@@ -138,6 +138,19 @@ export async function authedFetch(url, options) {
   return fetch(url, Object.assign({}, opts, { headers: retryHeaders }));
 }
 
+// 後端暫時沒辦法回答（請求太頻繁、重新啟動中、連不上資料庫），不是「這件事
+// 不成立」：登入還有效、工作也還在跑，過一會兒再問就好。不能跟 401（登入失效）、
+// 404（找不到這個工作）用同一種方式處理。
+export function isTemporaryError(res) {
+  return res.status === 429 || res.status >= 500;
+}
+
+// 輪詢進度時碰到暫時的錯誤，要顯示在狀態列的話。工作還在伺服器上跑，不能標成
+// 失敗，但也不能什麼都不說：畫面停著不動，看起來像當掉。
+export function temporaryErrorText(data) {
+  return `${(data && data.error) || "暫時連不上伺服器"}（工作仍在進行，會自動重試）`;
+}
+
 // 把非 2xx 的回應轉成例外，訊息優先用後端的 error 欄位
 export async function errorFromResponse(res, fallback) {
   const data = await res.json().catch(() => ({}));

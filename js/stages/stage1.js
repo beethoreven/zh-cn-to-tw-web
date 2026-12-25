@@ -3,7 +3,7 @@
 // OpenCC 簡轉繁，不呼叫 LLM（見後端 pipeline/layout_join.py）。前端輪詢進度。
 
 import { API_BASE, DESKTOP_OS_TIER, PERSONAL_PROJECT_ERROR_MESSAGES } from "../core/config.js";
-import { authedFetch, errorFromResponse, isReauthInFlight } from "../core/api.js";
+import { authedFetch, errorFromResponse, isReauthInFlight, isTemporaryError, temporaryErrorText } from "../core/api.js";
 import { byId, createLogRenderer, setDisabled, validateBoundedInput } from "../core/dom.js";
 import { downloadViaAuthedFetch } from "../core/download.js";
 import { emit, on } from "../core/events.js";
@@ -154,6 +154,10 @@ function pollJob(jobId) {
       return; // 網路暫時性錯誤，下一輪再試，不要整個停掉
     }
     if (myGeneration !== pollGeneration) return;
+    if (isTemporaryError(res)) {
+      statusText.textContent = temporaryErrorText(job);
+      return;
+    }
 
     if (!res.ok) {
       // job 查不到了，不能繼續假裝在跑，要停下來明確告訴使用者
